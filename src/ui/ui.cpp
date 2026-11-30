@@ -431,7 +431,8 @@ void Ui::end_frame() {
     overlays_last_count_ = overlays_now_count_;
     overlays_now_count_ = 0;
     in_overlay_ = false;
-    wants_frame_ = requested_ || anim_.active();
+    // A line drawn between pixels (it moved since the last frame) settles on whole ones in one more frame.
+    wants_frame_ = requested_ || anim_.active() || atlas_->moved();
 }
 
 void Ui::push_hit_clip(const layout::Box& box) noexcept {

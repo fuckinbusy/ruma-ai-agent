@@ -194,8 +194,31 @@ auto window(HWND w, RECT* area = nullptr) -> core::Result<Captured> {
         *area = seen;
     }
     auto named = title.empty() ? std::string{"window"} : utf8(title);
-    return Captured{.picture = canvas.picture(seen.left - whole.left, seen.top - whole.top, seen.right - seen.left, seen.bottom - seen.top),
-                    .title = named, .source = named};
+    auto picture = canvas.picture(seen.left - whole.left, seen.top - whole.top, seen.right - seen.left, seen.bottom - seen.top);
+    // A game (a Direct3D frame) prints as one colour: its place on the screen instead, as the user sees
+    // it — only when no other program's window lies on it (the agent's own are hidden from capture).
+    if (one_colour(picture) && IsWindowVisible(w)) {
+        std::vector<RECT> above;
+        for (HWND over = GetWindow(w, GW_HWNDPREV); over != nullptr; over = GetWindow(over, GW_HWNDPREV)) {
+            DWORD pid = 0, cloaked = 0;
+            GetWindowThreadProcessId(over, &pid);
+            DwmGetWindowAttribute(over, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+            RECT r{};
+            // Not a window one reads: the click-through and tool layers programs keep over the screen
+            // (a driver's overlay, the input panel's) show nothing of their own there.
+            const bool layer = (GetWindowLongPtrW(over, GWL_EXSTYLE) & (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW)) != 0;
+            if (IsWindowVisible(over) && !layer && cloaked == 0 && pid != GetCurrentProcessId() && GetWindowRect(over, &r) &&
+                r.right > r.left && r.bottom > r.top) {
+                above.push_back(r);
+            }
+        }
+        if (shows_whole(seen, above)) {
+            if (auto screen = shoot(seen, named)) {
+                picture = std::move(screen->picture);
+            }
+        }
+    }
+    return Captured{.picture = std::move(picture), .title = named, .source = named};
 }
 
 // A DIB on the clipboard as a .bmp file, for WIC's BMP decoder (it knows every header and layout).
@@ -278,6 +301,24 @@ auto read_clipboard() -> core::Result<ClipboardContent> {
         out.picture = std::move(*picture);
     }
     return out;
+}
+
+auto one_colour(const Picture& p) noexcept -> bool {
+    if (p.bgra.size() < 4) {
+        return false;
+    }
+    for (std::size_t i = 4; i + 3 < p.bgra.size(); i += 4) {
+        if (p.bgra[i] != p.bgra[0] || p.bgra[i + 1] != p.bgra[1] || p.bgra[i + 2] != p.bgra[2]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+auto shows_whole(const RECT& window, std::span<const RECT> above) noexcept -> bool {
+    return std::ranges::none_of(above, [&](const RECT& r) {
+        return r.left < window.right && r.right > window.left && r.top < window.bottom && r.bottom > window.top;
+    });
 }
 
 auto capture(const CaptureSpec& spec, void* active, std::array<long, 4> agent) -> core::Result<Captured> {

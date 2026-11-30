@@ -454,6 +454,8 @@ private:
     bool menu_lost_ = false;          // it goes because its focus went (a click elsewhere, its icon's press)
     double menu_lost_at_ = -1.0e9;    // when it went so: that click's release does not open it again
     double tray_pressed_at_ = -1.0e9; // the last right press on the tray icon (tray_menu::reopens)
+    double tray_left_pressed_at_ = -1.0e9; // the last left press on it (tray_menu::left_click)
+    double sheet_lost_at_ = -1.0e9;   // when the sheet last closed because its focus went
     double menu_drawn_at_ = -1.0e9;   // its last frame: while open, its header's orb moves (60 a second at most)
     double menu_shown_at_ = -1.0e9;   // when it was shown: it comes on quick from then
     int monitor_hz_ = 0;              // the agent's monitor's refresh rate (0: not known)
@@ -2808,8 +2810,19 @@ LRESULT Shell::handle(UINT msg, WPARAM wp, LPARAM lp) {
             tray_pressed_at_ = seconds(); // its release decides: the press that closed the menu does not open it
         } else if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) {
             show_tray_menu();
+        } else if (LOWORD(lp) == WM_LBUTTONDOWN) {
+            tray_left_pressed_at_ = seconds();
         } else if (LOWORD(lp) == WM_LBUTTONUP) {
-            model_.open ? close_sheet("tray") : open_sheet("tray");
+            // The press on the icon took the open sheet's focus and it closed: this release must not open
+            // it again (hand check 2026-11-29). The press's notice may be missing: then the release stands for it.
+            const double now = seconds();
+            const bool pressed_then = std::abs(tray_left_pressed_at_ - sheet_lost_at_) < tray_menu::kReclick;
+            switch (tray_menu::left_click(model_.open, sheet_lost_at_, pressed_then ? tray_left_pressed_at_ : now)) {
+            case tray_menu::Click::Closes: close_sheet("tray"); break;
+            case tray_menu::Click::Opens: open_sheet("tray"); break;
+            case tray_menu::Click::Nothing: break;
+            }
+            sheet_lost_at_ = -1.0e9; // one click only
         }
         return 0;
     case WM_CHAR:
@@ -2922,6 +2935,7 @@ LRESULT Shell::handle(UINT msg, WPARAM wp, LPARAM lp) {
         // The settings stay while the user is away (SETTINGS_SPEC § 4: a key fetched from the browser).
         if (LOWORD(wp) == WA_INACTIVE && model_.open && !model_.settings.open &&
             !focus::owned_by(reinterpret_cast<HWND>(lp), window_.get())) {
+            sheet_lost_at_ = seconds();
             close_sheet("focus lost");
         } else if (LOWORD(wp) == WA_INACTIVE && model_.menu.open) {
             sheet::close_menu(model_); // to its own dialog: the sheet stays, the model menu goes

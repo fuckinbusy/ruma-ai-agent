@@ -81,15 +81,46 @@ public:
     auto get(FontSet& fonts, FontIndex font, float px, std::uint32_t glyph) -> const Entry*;
     void next_frame() noexcept {
         ++frame_;
+        moved_ = false;
         failed_.clear(); // glyphs that found no room may fit after this frame's shelves age
     }
 
     [[nodiscard]] auto texture() const noexcept -> GLuint { return texture_.get(); }
+    // A run drawn in this frame had moved since the frame before: it was drawn between pixels, and one
+    // more frame is due for it to settle on whole ones.
+    [[nodiscard]] auto moved() const noexcept -> bool { return moved_; }
+    // Text in motion (hand check 2026-11-29). A run (`key`: its shaped glyphs and range) whose pen start
+    // (`x`, `y`, physical pixels) is not where the frame before drew it has moved along that axis: it is
+    // drawn between pixels there, so a line glides with the panel around it instead of jumping a pixel
+    // every few frames. Stopped, the fraction it was drawn at goes in halves over the next frames (never
+    // in one snap) until it stands on whole pixels. Not judged: a run seen for the first time, one not
+    // drawn in the last frames, one drawn at several places in a frame.
+    struct Motion {
+        bool x = false, y = false; // between pixels along the axis
+        float dx = 0, dy = 0;      // by this much from the whole pixel nearest its start
+    };
+    auto motion_of(std::uint64_t key, float x, float y) noexcept -> Motion;
+    // One texel of the atlas in its own coordinates (a quad drawn between pixels reaches half of one
+    // into the glyph's empty border).
+    [[nodiscard]] auto texel() const noexcept -> float { return 1.0f / static_cast<float>(size_); }
     [[nodiscard]] auto stats() const noexcept -> const Stats& { return stats_; }
     [[nodiscard]] auto fill() const noexcept -> double { return packer_.fill(); }
 
 private:
-    explicit GlyphAtlas(int size) : size_(size), packer_(size, size) {}
+    explicit GlyphAtlas(int size) : size_(size), packer_(size, size), seen_(kSeen) {}
+
+    // Where each run was drawn last: a table of its own size from the start, open addressing, a run
+    // not drawn for kForget frames gives its place up. Nothing is allocated while drawing.
+    struct Seen {
+        std::uint64_t key = 0; // 0: free
+        std::uint64_t frame = 0;
+        float x = 0, y = 0;
+        Motion now;          // as judged in `frame` (asked again in it: the same answer)
+        bool several = false; // drawn at several places in one frame
+    };
+    static constexpr std::size_t kSeen = 4096; // a power of two
+    static constexpr std::uint64_t kLastFrames = 3; // "the frame before": two Uis may share the atlas
+    static constexpr std::uint64_t kForget = 8;
 
     void clear();
 
@@ -101,6 +132,8 @@ private:
     std::unordered_map<std::uint64_t, Entry> entries_;
     std::vector<std::uint8_t> upload_; // padded bitmap staging, reused
     std::uint64_t frame_ = 1;
+    bool moved_ = false;
+    std::vector<Seen> seen_;
     Stats stats_;
 };
 

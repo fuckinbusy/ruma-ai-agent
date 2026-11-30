@@ -320,6 +320,13 @@ void live(std::vector<Row>& rows, bool working) noexcept {
     }
 }
 
+auto left_click(bool open, double lost_at, double pressed_at) noexcept -> Click {
+    if (open) {
+        return Click::Closes;
+    }
+    return reopens(lost_at, pressed_at) ? Click::Opens : Click::Nothing; // the click that closed it: no more
+}
+
 auto reopens(double lost_at, double pressed_at) noexcept -> bool {
     return std::abs(pressed_at - lost_at) >= kReclick; // the close and the press, in either order
 }

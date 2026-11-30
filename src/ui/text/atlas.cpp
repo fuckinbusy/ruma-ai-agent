@@ -82,12 +82,58 @@ auto GlyphAtlas::create(int size) -> core::Result<GlyphAtlas> {
     glTextureStorage2D(texture, 1, GL_R8, size, size);
     const std::uint8_t zero = 0;
     glClearTexImage(texture, 0, GL_RED, GL_UNSIGNED_BYTE, &zero);
-    // Glyph quads sit on whole physical pixels: nearest sampling reproduces the bitmap exactly.
-    glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    // A glyph at rest sits on whole physical pixels: each pixel's centre is a texel's, so linear sampling
+    // reproduces the bitmap. One in motion sits between them and is the mix of its two neighbours.
+    glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTextureParameteri(texture, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTextureParameteri(texture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     return atlas;
+}
+
+auto GlyphAtlas::motion_of(std::uint64_t key, float x, float y) noexcept -> Motion {
+    constexpr float kSame = 0.01f; // physical pixels: the same place, to a float's noise
+    key |= 1;                      // never the free slot's 0
+    const std::size_t mask = seen_.size() - 1;
+    const std::size_t home = static_cast<std::size_t>((key * 0x9E3779B97F4A7C15ull) >> 40);
+    for (std::size_t probe = 0; probe < 8; ++probe) {
+        Seen& s = seen_[(home + probe) & mask];
+        if (s.key != key) {
+            if (s.key != 0 && frame_ - s.frame <= kForget) {
+                continue; // another run's, still drawn
+            }
+            s = Seen{.key = key, .frame = frame_, .x = x, .y = y};
+            return {};
+        }
+        const bool elsewhere = std::abs(x - s.x) > kSame || std::abs(y - s.y) > kSame;
+        if (s.frame == frame_) { // again in this frame
+            s.several = s.several || elsewhere;
+            return s.several ? Motion{} : s.now;
+        }
+        const bool just_now = frame_ - s.frame <= kLastFrames;
+        Motion m;
+        if (just_now && !s.several) {
+            constexpr float kThere = 0.04f; // physical pixels: on the whole pixel, to the eye
+            const auto along = [](float now, float was, float left, bool& between, float& by) {
+                if (std::abs(now - was) > kSame) { // moving: where it is
+                    between = true;
+                    by = now - std::round(now);
+                } else if (std::abs(left) > kThere) { // stopped: half of what was left
+                    between = true;
+                    by = left * 0.5f;
+                }
+            };
+            along(x, s.x, s.now.dx, m.x, m.dx);
+            along(y, s.y, s.now.dy, m.y, m.dy);
+        }
+        s.frame = frame_;
+        s.x = x;
+        s.y = y;
+        s.now = m;
+        moved_ = moved_ || m.x || m.y;
+        return m;
+    }
+    return {}; // no room near its home: drawn as at rest
 }
 
 void GlyphAtlas::clear() {
@@ -184,19 +230,41 @@ void draw_range(render::Renderer& renderer, GlyphAtlas& atlas, std::span<FontSet
                 const Shaped& shaped, std::uint32_t first, std::uint32_t end, float px, Point baseline,
                 render::Color color, GlyphColor color_of, const void* context, float scale) {
     renderer.set_glyph_atlas(atlas.texture());
-    float pen = baseline.x * scale;
-    const float base = std::round(baseline.y * scale);
+    const float start_x = baseline.x * scale;
+    const float start_y = baseline.y * scale;
+    // The run: its glyphs (their buffer and range), its size, what it begins with.
+    std::uint64_t key = reinterpret_cast<std::uintptr_t>(shaped.glyphs.data());
+    key = (key ^ (static_cast<std::uint64_t>(first) << 32) ^ end) * 0x100000001B3ull;
+    key = (key ^ static_cast<std::uint64_t>(px * 64.0f)) * 0x100000001B3ull;
+    key = (key ^ (first < end ? shaped.glyphs[first].id : 0u)) * 0x100000001B3ull;
+    const GlyphAtlas::Motion moving = first < end ? atlas.motion_of(key, start_x, start_y) : GlyphAtlas::Motion{};
+    // At rest every glyph on a whole pixel (crisp). Moving along an axis: the glyphs as they stand at the
+    // whole pixel next to the run's start, all shifted by the one fraction left over — one piece, between pixels.
+    const float dx = moving.dx;
+    const float dy = moving.dy;
+    const bool between = moving.x || moving.y;
+    const float t = atlas.texel();
+    float pen = moving.x ? std::round(start_x) : start_x;
+    const float pen_start = pen;
+    const float base = std::round(start_y);
     for (std::uint32_t i = first; i < end; ++i) {
         const Glyph& g = shaped.glyphs[i];
         FontSet& fonts = *faces[std::min<std::size_t>(g.face, faces.size() - 1)];
         const auto* e = atlas.get(fonts, g.font, px, g.id);
         if (e != nullptr && e->shelf >= 0) {
-            const float x = std::round(pen + g.x_offset) + e->left;
-            const float y = base - std::round(g.y_offset) - e->top;
+            const float x = std::round(pen + g.x_offset) + e->left + dx;
+            const float y = base - std::round(g.y_offset) - e->top + dy;
             const render::Color c =
-                color_of != nullptr ? color_of(context, i, (pen - baseline.x * scale) / scale)
+                color_of != nullptr ? color_of(context, i, (pen - pen_start) / scale)
                                     : color;
-            renderer.glyph({x / scale, y / scale, e->w / scale, e->h / scale}, e->uv, c);
+            if (between) {
+                // Half a pixel wider each way, half a texel into the glyph's empty border: the ink it
+                // spills over its box's edge is drawn, and nothing of a neighbour in the atlas is reached.
+                renderer.glyph({(x - 0.5f) / scale, (y - 0.5f) / scale, (e->w + 1.0f) / scale, (e->h + 1.0f) / scale},
+                               {e->uv.u0 - 0.5f * t, e->uv.v0 - 0.5f * t, e->uv.u1 + 0.5f * t, e->uv.v1 + 0.5f * t}, c);
+            } else {
+                renderer.glyph({x / scale, y / scale, e->w / scale, e->h / scale}, e->uv, c);
+            }
         }
         pen += g.x_advance;
     }

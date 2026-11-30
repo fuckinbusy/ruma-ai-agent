@@ -106,6 +106,11 @@ void live(std::vector<Row>& rows, bool working) noexcept;
 // within kReclick of the menu going by focus (`lost_at`; else -1e9), however long it was held.
 inline constexpr double kReclick = 0.4;
 [[nodiscard]] auto reopens(double lost_at, double pressed_at) noexcept -> bool;
+// A left click on the icon: the open sheet closes, the closed one opens — but the press on the icon takes
+// the open sheet's focus, so it has closed by the time the release comes: that release opens nothing
+// (`lost_at`: when the sheet last closed by losing its focus, else -1e9; `pressed_at`: this click's press).
+enum class Click : std::uint8_t { Opens, Closes, Nothing };
+[[nodiscard]] auto left_click(bool open, double lost_at, double pressed_at) noexcept -> Click;
 // Where the menu (`menu`, physical pixels) opens: next to the tray icon on the taskbar's side, all
 // of it in the work area of the icon's monitor.
 [[nodiscard]] auto place(RECT icon, RECT work, SIZE menu) -> POINT;

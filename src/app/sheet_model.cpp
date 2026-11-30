@@ -922,6 +922,9 @@ void toggle(Model& m) {
 }
 
 void type(Model& m, std::string_view text) {
+    if (m.key_checking && (m.key_mode || (m.settings.key_open && view(m) == View::Settings))) {
+        return; // the provider is being asked: the key's field takes nothing until its verdict (hand check 2026-11-29)
+    }
     if (m.key_mode) {
         insert(m.key, text);
         m.key_error.clear(); // a new try: the old message goes
