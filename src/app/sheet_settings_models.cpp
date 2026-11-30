@@ -223,9 +223,10 @@ auto Painter::draw_roles_section(Model& m, float x, float y0, float w, Reaction&
         if (!row.need.empty()) {
             work::caption(*ui_, {icon.x + 48, y + 51, w * 0.45f, 16}, Face::Semibold, 11.0f, row.need, ui::th().accent_2);
         }
-        // Its model, as a request of that kind would go now (the role's own, or the one chosen).
-        const auto* first = row.kind == ai::routing::Need::Chat || row.role->model.empty() ? &chosen : ai::catalog::model(row.role->model);
-        const auto& model = first != nullptr ? *first : chosen;
+        // Its model, as a request of that kind would go now: the role's own or the one chosen — or the one
+        // behind it when that is switched off in Models (the line under says which is off).
+        const RoleModel shown = role_model(m, row.kind);
+        const auto& model = shown.goes != nullptr ? *shown.goes : chosen;
         const auto& by = ai::catalog::provider_of(model);
         const float mx = x + w * 0.52f;
         const Box pick{mx, y + 12, w - (mx - x) - 14, 30};
@@ -253,6 +254,10 @@ auto Painter::draw_roles_section(Model& m, float x, float y0, float w, Reaction&
             std::copy_n(s.data(), k, behind.data() + n);
             n += k;
         };
+        if (shown.off != nullptr) {
+            put(shown.off->short_name);
+            put(" is off \xC2\xB7 ");
+        }
         put("if unavailable");
         std::size_t stands = 0;
         for (const auto& id : row.role->fallbacks) {

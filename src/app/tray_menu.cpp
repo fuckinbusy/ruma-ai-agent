@@ -320,6 +320,14 @@ void live(std::vector<Row>& rows, bool working) noexcept {
     }
 }
 
+auto system_items(const config::Config& c, bool paused) -> std::vector<settings::Item> {
+    auto items = settings::tray_items(c);
+    items.push_back({.separator = true});
+    items.push_back({.id = kPauseId, .label = paused ? "Resume agent" : "Pause agent"});
+    items.push_back({.id = settings::kSettingsId, .label = "Settings\xE2\x80\xA6"});
+    return items;
+}
+
 auto left_click(bool open, double lost_at, double pressed_at) noexcept -> Click {
     if (open) {
         return Click::Closes;

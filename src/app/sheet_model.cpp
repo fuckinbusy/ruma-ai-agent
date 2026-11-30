@@ -591,7 +591,22 @@ auto set_choice(Model& m, ModelChoice choice, bool next_only, double now) -> Rea
 
 auto toggle_model(Model& m, double now) -> Reaction {
     ModelChoice c = effective(m);
-    const std::string_view to_id = !m.previous_model.empty() && m.previous_model != c.model ? m.previous_model : next_model(c.model);
+    std::string_view to_id = !m.previous_model.empty() && m.previous_model != c.model ? m.previous_model : next_model(c.model);
+    // Switched off in Models since (stage 4 minors): the next one that is on; none: nothing changes.
+    const auto off = [&](std::string_view id) { return std::ranges::find(m.disabled, id) != m.disabled.end(); };
+    if (off(to_id)) {
+        to_id = c.model;
+        for (auto id = next_model(c.model); id != c.model; id = next_model(id)) {
+            if (!off(id)) {
+                to_id = id;
+                break;
+            }
+        }
+    }
+    if (to_id == c.model) {
+        hint(m, "No other model is switched on", now, true);
+        return {};
+    }
     if (!m.next_only) {
         m.previous_model = c.model;
     }
@@ -630,7 +645,8 @@ void regroup(Model& m) {
     if (!m.has_key) {
         states.push_back({std::string{ai::catalog::default_provider().id}, events::Trouble::NoKey});
     }
-    m.menu.groups = picker::groups(m.menu.query.text, states, m.disabled);
+    // The Images role's menu: a model that does not see pictures is no choice for it (stage 4 minors).
+    m.menu.groups = picker::groups(m.menu.query.text, states, m.disabled, m.menu.role == ai::routing::Need::Images);
 }
 
 } // namespace
@@ -726,14 +742,24 @@ auto pick(Model& m, std::size_t i, bool once) -> Reaction {
     // Offline rows are dimmed but chosen as any (review M6): the network may be back by the next
     // request. A lasting choice keeps the setting's level, a one-off the one-off's (review M7).
     ModelChoice c = once ? effective(m) : m.choice;
+    const bool another = c.model != row->model->id;
+    const std::string_view name = row->model->short_name; // the catalog's own text: the row goes with the menu
     c.model = row->model->id;
     close_menu(m);
-    return set_choice(m, c, once, m.now);
+    auto r = set_choice(m, c, once, m.now);
+    if (another && !once && working(m)) { // MODEL_PICKER_SPEC: the answer under way is not started again
+        hint(m, std::format("{} from the next request", name), m.now);
+    }
+    return r;
 }
 
 void open_settings(Model& m, std::optional<Section> section) {
     if (!m.settings.open) { // where closing goes back to: the window as it was, or a conversation behind the handle
         m.settings.back_to_chat = m.open || m.task != 0 || !m.session.empty();
+        // Their lists are drawn by the data panel's code, with its one filter: kept aside while they are open.
+        m.settings.filter_behind = std::exchange(m.filter, {});
+        m.filter_focus = false;
+        m.private_focus = false;
     }
     m.settings.open = true; // the window itself: the shell's open_sheet (its styles, focus, monitor)
     close_menu(m);          // never left anchored somewhere else (final review M1)
@@ -744,6 +770,11 @@ void open_settings(Model& m, std::optional<Section> section) {
 
 auto close_settings(Model& m) -> Reaction {
     Reaction r;
+    if (m.settings.open) {
+        m.filter = std::exchange(m.settings.filter_behind, {});
+        m.filter_focus = false;
+        m.private_focus = false;
+    }
     m.settings.open = false;
     if (m.settings.key_open) { // a key half typed: wiped, not kept for the next opening (final review M6)
         std::ranges::fill(m.key.text, '\0');
@@ -762,10 +793,21 @@ void settings_lists(Model& m, events::DataSet memory, events::DataSet private_wi
     m.sets.push_back(std::move(private_windows));
 }
 
+auto role_model(const Model& m, ai::routing::Need need) -> RoleModel {
+    const auto& chosen = model_of(effective(m));
+    const auto& goes = ai::routing::first_of(m.roles, need, chosen, m.disabled);
+    const ai::routing::Role& role = need == ai::routing::Need::Hard ? m.roles.hard : need == ai::routing::Need::Images ? m.roles.images : m.roles.chat;
+    const auto* own = need == ai::routing::Need::Chat || role.model.empty() ? nullptr : ai::catalog::model(role.model);
+    const bool off = own != nullptr && own != &goes && std::ranges::find(m.disabled, own->id) != m.disabled.end();
+    return {.goes = &goes, .off = off ? own : nullptr};
+}
+
 void open_role_menu(Model& m, ai::routing::Need need) {
     open_menu(m);
     if (m.menu.open) {
         m.menu.role = need;
+        regroup(m); // its rows are the role's: Images lists only the models that see
+        m.menu.active = 0;
     }
 }
 
@@ -791,6 +833,11 @@ void edit_key(Model& m) {
 }
 
 void show_section(Model& m, Section s) {
+    if (m.settings.section != s) { // another section's list: never the last one's filter or focus
+        m.filter = {};
+        m.filter_focus = false;
+        m.private_focus = false;
+    }
     m.settings.section = s;
 }
 
@@ -1606,6 +1653,9 @@ void apply(Model& model, const events::Event& e) {
             model.answer_costs.erase(model.answer_costs.begin());
         }
         model.answer_costs.push_back({s->model, s->usd});
+    }
+    if (std::holds_alternative<events::Charged>(e.event)) {
+        return; // money only: the shell adds it to the month
     }
     if (std::holds_alternative<events::OpenSettings>(e.event)) {
         return; // the model's ui.settings: the shell opens them, for the task in front (final review M4)
@@ -2622,7 +2672,7 @@ auto key(Model& m, Key k, bool ctrl, bool shift, bool alt) -> Reaction {
         case Key::Left:
         case Key::Right: {
             ModelChoice c = effective(m);
-            c.level = std::clamp(c.level + (k == Key::Right ? 1 : -1), 0, 3);
+            c.level = stepped_level(model_of(c), c.level, k == Key::Right ? 1 : -1); // only a level it takes (stage 4 minors)
             return set_choice(m, c, m.next_only.has_value(), m.now);
         }
         case Key::Backspace:

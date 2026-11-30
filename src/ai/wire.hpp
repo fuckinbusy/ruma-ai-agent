@@ -1,7 +1,7 @@
 #pragma once
 
 // ai::chat::wire — the shapes of DeepSeek's JSON, as glaze reads and writes them; private to
-// ai/deepseek.cpp (glaze stays out of the module's interface). Field names are the API's.
+// ai/chat.cpp (glaze stays out of the module's interface). Field names are the API's.
 // Glaze reflects only types with external linkage: hence a named namespace.
 
 #include <glaze/glaze.hpp>

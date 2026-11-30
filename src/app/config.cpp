@@ -643,11 +643,34 @@ auto serialize(const Config& c) -> std::string {
         ai["disabled"] = std::move(off);
     }
     if (c.ai.roles != ai::routing::default_roles() || ai.contains("roles")) { // the defaults stay out of a new file
+        // A role the reader refused (a typo in its model: said at loading, the default taken) stays as the
+        // user wrote it while the role is still that default — theirs to correct, not to lose at the next
+        // save of anything (stage 4 minors). Changed in Roles since: written as any.
+        const Json was = ai.contains("roles") && ai["roles"].is_object() ? ai["roles"] : Json{Json::object_t{}};
+        const auto defaults = ai::routing::default_roles();
+        const auto kept = [&](const char* name, const ai::routing::Role& now, const ai::routing::Role& by_default) {
+            if (now != by_default || !was.contains(name)) {
+                return false;
+            }
+            bool refused = false;
+            Json one = Json::object_t{};
+            one[name] = was[name];
+            ai::routing::Roles scratch = defaults;
+            read_roles(one, scratch, [&](const std::string&, const std::string&) { refused = true; });
+            return refused;
+        };
         Json& roles = ai["roles"];
         roles = Json::object_t{};
-        write_role(roles["chat"], c.ai.roles.chat, false);
-        write_role(roles["hard"], c.ai.roles.hard, true);
-        write_role(roles["images"], c.ai.roles.images, true);
+        const auto put = [&](const char* name, const ai::routing::Role& now, const ai::routing::Role& by_default, bool with_model) {
+            if (kept(name, now, by_default)) {
+                roles[name] = was[name];
+            } else {
+                write_role(roles[name], now, with_model);
+            }
+        };
+        put("chat", c.ai.roles.chat, defaults.chat, false);
+        put("hard", c.ai.roles.hard, defaults.hard, true);
+        put("images", c.ai.roles.images, defaults.images, true);
     }
     Json& l = doc["limits"];
     if (!l.is_object()) {

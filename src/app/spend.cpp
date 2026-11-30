@@ -31,6 +31,16 @@ void keep_month(Month& m, std::string_view month) {
     }
 }
 
+auto charge_of(const events::AgentEvent& e) -> std::optional<Charge> {
+    if (const auto* s = std::get_if<events::Spent>(&e); s != nullptr && !s->model.empty()) {
+        return Charge{.model = s->model, .usd = s->usd, .tokens = static_cast<std::int64_t>(s->prompt) + s->completion};
+    }
+    if (const auto* c = std::get_if<events::Charged>(&e); c != nullptr && !c->model.empty()) {
+        return Charge{.model = c->model, .usd = c->usd, .tokens = static_cast<std::int64_t>(c->prompt) + c->completion};
+    }
+    return std::nullopt;
+}
+
 auto total(const Month& m) -> Total {
     Total t;
     for (const auto& p : m.providers) {

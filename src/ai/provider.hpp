@@ -1,7 +1,7 @@
 #pragma once
 
 // A provider as the agent sees it: a function that starts one streamed turn. DeepSeek is one
-// (ai::deepseek::provider), a recording another (ai::cassette::player), a test's script a third.
+// (ai::chat::provider with its entry of ai::catalog), a recording another (ai::cassette::player), a test's script a third.
 
 #include "ai/stream.hpp"
 #include "ai/types.hpp"

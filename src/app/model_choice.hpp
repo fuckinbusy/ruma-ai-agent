@@ -66,6 +66,20 @@ inline constexpr std::array<std::string_view, 4> kThinkingNames{"Off", "Low", "H
     return std::nullopt;
 }
 
+// The level `dir` (+1 or -1) from `level` among the ones the model takes; none that way: `level` as it is
+// (the menu's left and right keys never land on a level the model has not).
+[[nodiscard]] inline auto stepped_level(const ai::catalog::Model& m, int level, int dir) noexcept -> int {
+    if (dir == 0) {
+        return level;
+    }
+    for (int to = level + dir; to >= 0 && to <= 3; to += dir) {
+        if (ai::catalog::has_level(m, static_cast<ai::Thinking>(to))) {
+            return to;
+        }
+    }
+    return level;
+}
+
 // The level a model is sent for the one asked: the asked one, or the nearest it has.
 [[nodiscard]] inline auto level_for(const ai::catalog::Model& m, int asked) noexcept -> int {
     return static_cast<int>(ai::catalog::nearest_level(m, static_cast<ai::Thinking>(asked < 0 ? 0 : asked > 3 ? 3 : asked)));

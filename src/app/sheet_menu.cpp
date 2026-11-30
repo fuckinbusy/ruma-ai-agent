@@ -485,13 +485,14 @@ void Painter::draw_menu_tip(const Model& m, const ai::catalog::Model& model, con
     }
     w = std::min(kTipW, w + 2 * kTipPadX);
     const float h = 2 * kTipPadY + static_cast<float>(n) * kTipLine;
-    // Left of the menu, its top at the row's; no room there: to its right. It moves to the next
-    // row on quick, and never covers the menu.
-    float x = menu.x - 8 - w;
-    if (x < glass_.x + 4) {
-        x = menu.x + menu.w + 8;
+    // Left of the menu, its top at the row's; no room there: to its right; neither (a narrow panel):
+    // under the menu; else not shown. It moves to the next row on quick, and never covers the menu.
+    const auto place = picker::tip_place(menu, row.y, w, h, glass_);
+    if (!place) {
+        return;
     }
-    const float y = anim_.geometry(kMenuTipYTrack, row.y, ui::motion::kQuick);
+    const float x = place->x;
+    const float y = anim_.geometry(kMenuTipYTrack, place->y, ui::motion::kQuick);
     const float alpha = anim_.to(kMenuTipTrack, 1.0f, ui::motion::kQuick);
     const float o = rr.opacity();
     rr.set_opacity(o * alpha);

@@ -42,6 +42,23 @@ auto chain(const Roles& roles, Need need, const catalog::Model& chosen) -> std::
     return out;
 }
 
+auto first_of(const Roles& roles, Need need, const catalog::Model& chosen, std::span<const std::string> off) -> const catalog::Model& {
+    const Role& role = need == Need::Hard ? roles.hard : need == Need::Images ? roles.images : roles.chat;
+    const auto on = [&](const catalog::Model* m) {
+        return m != nullptr && (m == &chosen || std::ranges::find(off, m->id) == off.end());
+    };
+    const catalog::Model* own = need == Need::Chat || role.model.empty() ? &chosen : catalog::model(role.model);
+    if (on(own)) {
+        return *own;
+    }
+    for (const auto& id : role.fallbacks) {
+        if (const auto* m = catalog::model(id); on(m)) {
+            return *m;
+        }
+    }
+    return chosen;
+}
+
 auto chains(const Roles& roles, const catalog::Model& chosen) -> Chains {
     return {.chat = chain(roles, Need::Chat, chosen), .hard = chain(roles, Need::Hard, chosen), .images = chain(roles, Need::Images, chosen)};
 }

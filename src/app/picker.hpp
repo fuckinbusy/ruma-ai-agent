@@ -6,9 +6,11 @@
 
 #include "ai/catalog.hpp"
 #include "app/events.hpp"
+#include "ui/layout.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -35,10 +37,19 @@ struct Group {
 // `disabled`: the models switched off in Models (stage 4d-2), never listed.
 [[nodiscard]] auto groups(std::string_view query, std::span<const events::ProviderState> states,
                           std::span<const ai::catalog::Provider> providers, std::span<const ai::catalog::Model> models,
-                          std::span<const std::string> disabled = {}) -> std::vector<Group>;
-// The catalog's own.
+                          std::span<const std::string> disabled = {}, bool sees_only = false) -> std::vector<Group>;
+// Where a row's tooltip (`w` x `h`) goes: left of the menu with its top at the row's (`row_y`); no room
+// there: to its right; neither (a narrow panel, the menu as wide as it): under the menu; no room there
+// either: nowhere. Always whole inside `glass`, 4 px from its edges, and never over the menu.
+struct TipPlace {
+    float x = 0, y = 0;
+};
+[[nodiscard]] auto tip_place(const ui::layout::Box& menu, float row_y, float w, float h, const ui::layout::Box& glass)
+    -> std::optional<TipPlace>;
+
+// The catalog's own. `sees_only`: the Images role's menu — only the models that see pictures.
 [[nodiscard]] auto groups(std::string_view query, std::span<const events::ProviderState> states,
-                          std::span<const std::string> disabled = {}) -> std::vector<Group>;
+                          std::span<const std::string> disabled = {}, bool sees_only = false) -> std::vector<Group>;
 
 // The group's header, right: "key rejected", "busy", "offline", "balance empty"; while searching
 // "1 of 3"; empty when all is well.

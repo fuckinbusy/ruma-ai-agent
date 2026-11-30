@@ -2,7 +2,7 @@
 
 // ai::compact — a long conversation summarized (phase 12 § 10): past 60 % of the history's limit
 // the old part — all but the user's last 4 requests with their turns — becomes one summary,
-// written by a separate request to deepseek-flash without reasoning. Only what goes to the
+// written by a separate request to its provider's cheapest model without reasoning. Only what goes to the
 // model: the task journal and the history on disk keep it all.
 
 #include "ai/catalog.hpp"

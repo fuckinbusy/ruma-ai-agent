@@ -106,6 +106,10 @@ void live(std::vector<Row>& rows, bool working) noexcept;
 // within kReclick of the menu going by focus (`lost_at`; else -1e9), however long it was held.
 inline constexpr double kReclick = 0.4;
 [[nodiscard]] auto reopens(double lost_at, double pressed_at) noexcept -> bool;
+// Windows' own popup menu, shown when the agent's drawn one cannot be (no GL window yet): the same
+// items between Open and Exit — the model and thinking (settings::tray_items), Settings…, Pause or
+// Resume. Everything else is in the settings' sections.
+[[nodiscard]] auto system_items(const config::Config& c, bool paused) -> std::vector<settings::Item>;
 // A left click on the icon: the open sheet closes, the closed one opens — but the press on the icon takes
 // the open sheet's focus, so it has closed by the time the release comes: that release opens nothing
 // (`lost_at`: when the sheet last closed by losing its focus, else -1e9; `pressed_at`: this click's press).

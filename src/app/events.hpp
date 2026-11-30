@@ -625,6 +625,15 @@ struct OpenSettings {
     std::string section;
 };
 
+// Stage 4 minors: a task that ended without an answer (failed, stopped, cancelled) after turns the
+// provider was paid for. No line in the conversation: this month's spending takes it (app::spend).
+struct Charged {
+    double usd = 0;
+    int prompt = 0; // input tokens of all its turns
+    int completion = 0;
+    std::string model; // the catalog's id: the last model it was on
+};
+
 struct Suggestions {
     std::vector<std::string> prompts; // at most 3, each at most 60 characters
 };
@@ -711,7 +720,8 @@ struct Routed {
 using AgentEvent =
     std::variant<Thinking, Delta, Actions, Finished, Failed, Permission, Step, Summary, Progress, Quick, Report, Watching, Alert,
                  Plan, Output, Spent, Data, Activity, Conversation, Suggestions, Word, Phrase, TextTranslation, Picture,
-                 Refusal, Created, Places, Checklist, Question, JobDone, Remembered, Context, Looked, ProviderState, Routed, OpenSettings>;
+                 Refusal, Created, Places, Checklist, Question, JobDone, Remembered, Context, Looked, ProviderState, Routed, OpenSettings,
+                 Charged>;
 
 // ---- the change log (phase 5, 5_change_log): made from changes.jsonl by journal::log_of
 

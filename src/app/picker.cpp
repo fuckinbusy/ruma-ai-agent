@@ -58,7 +58,7 @@ auto state_of(std::string_view provider, std::span<const events::ProviderState> 
 } // namespace
 
 auto groups(std::string_view query, std::span<const events::ProviderState> states, std::span<const ai::catalog::Provider> providers,
-            std::span<const ai::catalog::Model> models, std::span<const std::string> disabled) -> std::vector<Group> {
+            std::span<const ai::catalog::Model> models, std::span<const std::string> disabled, bool sees_only) -> std::vector<Group> {
     std::vector<Group> out;
     std::vector<Group> keyless; // providers without a key: at the end
     for (const auto& p : providers) {
@@ -73,7 +73,8 @@ auto groups(std::string_view query, std::span<const events::ProviderState> state
         const int by_provider = std::max(rank(find(p.name, query)), rank(find(p.monogram, query)));
         std::vector<std::pair<int, Row>> ranked;
         for (const auto& m : models) {
-            if (m.provider != p.id || std::ranges::find(disabled, m.id) != disabled.end()) {
+            if (m.provider != p.id || std::ranges::find(disabled, m.id) != disabled.end() ||
+                (sees_only && m.vision != ai::catalog::Tri::Yes)) {
                 continue;
             }
             ++g.total;
@@ -106,9 +107,24 @@ auto groups(std::string_view query, std::span<const events::ProviderState> state
     return out;
 }
 
-auto groups(std::string_view query, std::span<const events::ProviderState> states, std::span<const std::string> disabled)
-    -> std::vector<Group> {
-    return groups(query, states, ai::catalog::providers(), ai::catalog::models(), disabled);
+auto tip_place(const ui::layout::Box& menu, float row_y, float w, float h, const ui::layout::Box& glass) -> std::optional<TipPlace> {
+    const float lo = glass.x + 4, hi = glass.x + glass.w - 4;
+    if (menu.x - 8 - w >= lo) {
+        return TipPlace{menu.x - 8 - w, row_y};
+    }
+    if (menu.x + menu.w + 8 + w <= hi) {
+        return TipPlace{menu.x + menu.w + 8, row_y};
+    }
+    const float under = menu.y + menu.h + 8;
+    if (w <= hi - lo && under + h <= glass.y + glass.h - 4) {
+        return TipPlace{std::clamp(menu.x, lo, hi - w), under};
+    }
+    return std::nullopt; // cut off by the window's edge it would say half of it: rather nothing
+}
+
+auto groups(std::string_view query, std::span<const events::ProviderState> states, std::span<const std::string> disabled,
+            bool sees_only) -> std::vector<Group> {
+    return groups(query, states, ai::catalog::providers(), ai::catalog::models(), disabled, sees_only);
 }
 
 auto status_text(const Group& g, bool searching, std::span<char> buf) -> std::string_view {

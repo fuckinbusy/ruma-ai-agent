@@ -798,6 +798,12 @@ struct Agent::State {
             break;
         case ai::agent::End::Cancelled: break; // the user's stop: the sheet says it already
         }
+        // No answer, but turns the provider was paid for: the month's spending takes them (stage 4 minors).
+        // An answered task says its cost in its own line (events::Spent), once.
+        if (out.end != ai::agent::End::Done && out.usd > 0) {
+            post({task, events::Charged{.usd = out.usd, .prompt = out.usage.prompt, .completion = out.usage.completion,
+                                        .model = out.model != nullptr ? std::string{out.model->id} : chosen_id}});
+        }
     }
 };
 

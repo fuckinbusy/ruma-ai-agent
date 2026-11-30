@@ -381,7 +381,7 @@ private:
     void open_settings(std::optional<sheet::Section> section = std::nullopt);
     void refresh_settings(bool lists = true); // `lists` false: the items only (a setting changed)
     // Stage 4d-2: an answer's cost added to this month's (data\spend.json), the settings' copy too.
-    void keep_spent(const events::Spent& spent);
+    void keep_spent(const spend::Charge& spent);
     void open_rules();
     void forget_all();
     [[nodiscard]] auto change_log() const -> events::Log;
@@ -1071,7 +1071,7 @@ void Shell::update_tray_icon(double now) {
 
 auto Shell::build_tray_menu() -> HMENU {
     HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, kMenuOpen, L"Open Agent");
+    AppendMenuW(menu, MF_STRING, kMenuOpen, L"Open " WA_PRODUCT_WIDE);
 #ifdef WA_DEBUG_UI
     AppendMenuW(menu, MF_STRING, kMenuDebug, L"Debug window (F12)");
 #endif
@@ -1096,9 +1096,9 @@ auto Shell::build_tray_menu() -> HMENU {
             }
         }
     };
-    HMENU settings_menu = CreatePopupMenu();
-    add(add, settings_menu, settings::menu(config_, live_hotkey_, monitor_hz_));
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(settings_menu), L"Settings");
+    // What the agent's own menu has, no more (stage 4 minors): the rest is in the settings' sections.
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    add(add, menu, tray_menu::system_items(config_, paused_));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuExit, L"Exit");
     return menu;
@@ -1177,12 +1177,6 @@ void Shell::tray_choice(UINT chosen, HWND before) {
         show_memory();
     } else if (chosen == settings::kSettingsId) {
         open_settings();
-    } else if (chosen == settings::kApiKeyId) {
-        open_sheet("api key"); // first: the window takes clicks, focus and keys
-        if (model_.open) {
-            sheet::ask_key(model_);
-        }
-        wants_frame_ = true;
     } else if (chosen >= settings::kFirstId && chosen <= settings::kLastId) {
         apply_setting(chosen);
     }
@@ -1554,7 +1548,7 @@ auto this_month() -> std::string {
 
 } // namespace
 
-void Shell::keep_spent(const events::Spent& spent) {
+void Shell::keep_spent(const spend::Charge& spent) {
     const auto* model = ai::catalog::model(spent.model);
     if (model == nullptr) {
         return;
@@ -1563,8 +1557,7 @@ void Shell::keep_spent(const events::Spent& spent) {
     if (model_.settings.spend.month.empty()) {
         model_.settings.spend = spend::load(file);
     }
-    spend::add(model_.settings.spend, model->provider, spent.usd, static_cast<std::int64_t>(spent.prompt) + spent.completion,
-               this_month());
+    spend::add(model_.settings.spend, model->provider, spent.usd, spent.tokens, this_month());
     if (config_writable_) { // a smoke run writes nothing of the user's
         if (auto saved = spend::save(file, model_.settings.spend); !saved) {
             WA_WARN("app", "spend.json not saved: {}", saved.error().message);
@@ -2384,8 +2377,8 @@ void Shell::drain_agent() {
     }
     for (const auto& e : drained_) {
         sheet::apply(model_, e);
-        if (const auto* spent = std::get_if<events::Spent>(&e.event); spent != nullptr && !spent->model.empty()) {
-            keep_spent(*spent); // stage 4d-2: this month's spending, Models' last line
+        if (const auto charge = spend::charge_of(e.event)) { // an answer's cost, or a task ended without one
+            keep_spent(*charge); // stage 4d-2: this month's spending, Models' last line
         }
         if (const auto* o = std::get_if<events::OpenSettings>(&e.event); o != nullptr && e.task == model_.task && model_.open) {
             if (const auto section = sheet::section_of(o->section)) {

@@ -75,6 +75,7 @@ struct Settings {
     // order), and the two lists' sets in Model::sets (0: none yet).
     std::array<std::vector<settings::Item>, settings::kPages> pages;
     std::uint32_t memory_set = 0, private_set = 0;
+    Edit filter_behind;    // the data panel's filter as it was when they opened: theirs is their own
     bool key_open = false; // stage 4d-2: Models' key field (Model::key), checked as the bar's was
     bool key_asked = false; // its key is being checked: the verdict is Models', even if the field went
     spend::Month spend;    // stage 4d-2: this month's spending, Models' last line (the shell keeps it)
@@ -613,6 +614,13 @@ void edit_key(Model& m);
 // Stage 4d-2: the model menu for a role of Roles (Hard, Images): a choice writes that role
 // (Reaction::role), not the conversation's model.
 void open_role_menu(Model& m, ai::routing::Need need);
+// The Roles section's row: the model a request of that kind goes to now (ai::routing::first_of with the
+// models switched off), and the role's own model when that one is switched off (else null).
+struct RoleModel {
+    const ai::catalog::Model* goes = nullptr;
+    const ai::catalog::Model* off = nullptr;
+};
+[[nodiscard]] auto role_model(const Model& m, ai::routing::Need need) -> RoleModel;
 // ui.settings' section ids ("models", "rules_and_memory"…): the section; nullopt: none of them.
 [[nodiscard]] auto section_of(std::string_view id) -> std::optional<Section>;
 [[nodiscard]] auto section_name(Section s) -> std::string_view;

@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,12 @@ struct Roles {
 // The role's models in order: its model (or `chosen`), then its fallbacks; ids the catalog does not
 // know, and repeats, are dropped.
 [[nodiscard]] auto chain(const Roles& roles, Need need, const catalog::Model& chosen) -> std::vector<const catalog::Model*>;
+
+// The first model of the role's chain with the models in `off` (switched off by the user, their ids)
+// passed over; the chosen one is never off; none left: the chosen alone. What a request of that kind
+// goes to first. Allocates nothing (asked every frame by the Roles section).
+[[nodiscard]] auto first_of(const Roles& roles, Need need, const catalog::Model& chosen, std::span<const std::string> off)
+    -> const catalog::Model&;
 
 // The three chains, as the loop takes them (an empty one: the chosen model alone).
 struct Chains {

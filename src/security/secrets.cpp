@@ -1,5 +1,8 @@
 #include "security/secrets.hpp"
 
+#include <system_error>
+#include <cstdint>
+#include <cwctype>
 #include <windows.h>
 #include <dpapi.h>
 
@@ -99,6 +102,9 @@ auto read_keys(const std::filesystem::path& file, std::string_view unnamed_is, s
     std::string_view plain{reinterpret_cast<const char*>(out.b.pbData), out.b.cbData};
     std::vector<Named> keys;
     if (!plain.starts_with(kForm)) { // the earlier kind: the one key itself
+        // Its first line only: saved with a line break after it (an earlier agent-cli read a whole line),
+        // it would break the named form at the next store — a name and a key are a line each.
+        plain = plain.substr(0, plain.find_first_of("\r\n"));
         if (!plain.empty()) {
             keys.push_back({std::string{unnamed_is}, SecureString{plain}});
         }
@@ -166,6 +172,49 @@ auto write_keys(const std::vector<Named>& keys, const std::filesystem::path& fil
     return {};
 }
 
+// One writer of the file at a time, in this process and any other (the agent and agent-cli): a store
+// reads the keys, changes one and writes them all, and two of those at once lost a key. A mutex named
+// by the file; not got in 10 s: the store fails, nothing is written.
+class Writing {
+public:
+    explicit Writing(const std::filesystem::path& file) {
+        std::error_code ec;
+        auto full = std::filesystem::absolute(file, ec).native();
+        if (ec) {
+            full = file.native();
+        }
+        std::uint64_t hash = 0xCBF29CE484222325ull;
+        for (const wchar_t c : full) {
+            hash = (hash ^ static_cast<std::uint64_t>(towlower(c))) * 0x100000001B3ull;
+        }
+        const std::wstring name = L"Local\\WinAiAgent.Secrets." + std::to_wstring(hash);
+        mutex_ = CreateMutexW(nullptr, FALSE, name.c_str());
+        if (mutex_ != nullptr) {
+            const DWORD got = WaitForSingleObject(mutex_, 10'000);
+            held_ = got == WAIT_OBJECT_0 || got == WAIT_ABANDONED; // abandoned: its holder died, the file is whole or not there
+        }
+    }
+    Writing(const Writing&) = delete;
+    auto operator=(const Writing&) -> Writing& = delete;
+    ~Writing() {
+        if (held_) {
+            ReleaseMutex(mutex_);
+        }
+        if (mutex_ != nullptr) {
+            CloseHandle(mutex_);
+        }
+    }
+    [[nodiscard]] auto held() const noexcept -> bool { return held_; }
+
+private:
+    HANDLE mutex_ = nullptr;
+    bool held_ = false;
+};
+
+auto busy() -> core::Result<void> {
+    return core::make_error(core::Code::Io, "the API keys are being saved by another program: try again");
+}
+
 auto one_line(std::string_view s) -> bool {
     return !s.empty() && s.find('\n') == std::string_view::npos && s.find('\r') == std::string_view::npos;
 }
@@ -176,6 +225,10 @@ auto store_key(std::string_view name, std::string_view key, const std::filesyste
                std::string_view entropy) -> core::Result<void> {
     if (!one_line(name) || !one_line(key)) {
         return core::make_error(core::Code::InvalidArgument, "a key and its provider's name are one line each, not empty");
+    }
+    const Writing writing{file};
+    if (!writing.held()) {
+        return busy();
     }
     // No file, or one that cannot be decrypted (what it held is lost either way): a new one. One that
     // is there and did not open: nothing is written.
@@ -208,6 +261,10 @@ auto load_key(std::string_view name, const std::filesystem::path& file, std::str
 
 auto remove_key(std::string_view name, const std::filesystem::path& file, std::string_view unnamed_is, std::string_view entropy)
     -> core::Result<void> {
+    const Writing writing{file};
+    if (!writing.held()) {
+        return busy();
+    }
     auto keys = read_keys(file, unnamed_is, entropy);
     if (!keys) {
         return keys.error().code == core::Code::NotFound ? core::Result<void>{} : core::Result<void>{std::unexpected{keys.error()}};
