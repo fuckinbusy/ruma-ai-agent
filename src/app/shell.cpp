@@ -697,7 +697,7 @@ auto Shell::start(const std::filesystem::path& data_dir) -> bool {
     auto fonts = ui::Fonts::system(*library_);
     auto atlas = ui::text::GlyphAtlas::create(2048);
     if (!fonts || !atlas) {
-        WA_ERROR("app", "fonts or glyph atlas failed");
+        WA_ERROR("app", "fonts or glyph atlas failed: {}", !fonts ? fonts.error().message : atlas.error().message);
         return false;
     }
     fonts_.emplace(std::move(*fonts));

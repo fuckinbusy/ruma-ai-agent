@@ -86,7 +86,8 @@ struct Fonts {
     bool italic_tried = false;
     bool semibold_italic_tried = false;
 
-    static auto system(FontLibrary& library) -> core::Result<Fonts>;
+    // `dir`: where the fonts are; empty: Windows' own folder.
+    static auto system(FontLibrary& library, const std::filesystem::path& dir = {}) -> core::Result<Fonts>;
     auto get(Face face) noexcept -> text::FontSet&;
 };
 

@@ -93,6 +93,7 @@ public:
 
     auto start() -> bool;
     auto loop() -> int;
+    [[nodiscard]] auto why() const -> const std::string& { return why_; } // what start() failed on
 
 private:
     enum class Phase : std::uint8_t { Intro, Screens, Launch, Handoff };
@@ -160,6 +161,7 @@ private:
     core::win::KernelHandle ready_; // set by the agent: its open window is on the screen
     bool quit_ = false;
     int exit_ = 0;
+    std::string why_;
 };
 
 auto Runner::start() -> bool {
@@ -217,33 +219,43 @@ auto Runner::start() -> bool {
     ::ui::backdrop::prepare(over);
 
     auto context = ::ui::gl::Context::create(hwnd, false);
-    if (!context)
-        return false; // no OpenGL 4.5: the plain dialogs
+    if (!context) { // no OpenGL 4.5: the plain dialogs
+        why_ = context.error().message;
+        return false;
+    }
     context_.emplace(std::move(*context));
     auto dc = context_->adopt(over);
-    if (!dc)
+    if (!dc) {
+        why_ = dc.error().message;
         return false;
+    }
     overlay_dc_ = *dc;
     if (wglSwapIntervalEXT != nullptr)
         wglSwapIntervalEXT(1);
     cache_.emplace(host_.temp / L"programs", context_->driver_id());
     auto renderer = ::ui::render::Renderer::create(*cache_);
     auto library = ::ui::FontLibrary::create();
-    if (!renderer || !library)
+    if (!renderer || !library) {
+        why_ = !renderer ? renderer.error().message : library.error().message;
         return false;
+    }
     renderer_.emplace(std::move(*renderer));
     library_.emplace(std::move(*library));
     auto fonts = ::ui::Fonts::system(*library_);
     auto atlas = ::ui::text::GlyphAtlas::create(2048);
-    if (!fonts || !atlas)
+    if (!fonts || !atlas) {
+        why_ = !fonts ? fonts.error().message : atlas.error().message;
         return false;
+    }
     fonts_.emplace(std::move(*fonts));
     atlas_.emplace(std::move(*atlas));
     main_ui_.emplace(*renderer_, *atlas_, *fonts_);
     const int orb_px = std::min(1024, px(view::kOrbBody * Painter::kOrbQuad));
     auto orb = ::ui::Orb::create(*cache_, orb_px);
-    if (!orb)
+    if (!orb) {
+        why_ = orb.error().message;
         return false;
+    }
     orb_.emplace(std::move(*orb));
     painter_.emplace(*main_ui_, *orb_);
     painter_->set_reduced(reduced_); // Windows' animation effects off: its screens only fade
@@ -687,18 +699,22 @@ auto Runner::loop() -> int {
 
 } // namespace
 
-auto run(const Host& host) -> int {
+auto run(const Host& host, std::string& why) -> int {
     Runner runner{host};
-    if (!runner.start())
+    if (!runner.start()) {
+        why = runner.why();
         return kNoGl;
+    }
     return runner.loop();
 }
 
-auto run_plain(const Host& host) -> int {
+auto run_plain(const Host& host, const std::string& why) -> int {
     if (!host.uninstall) {
-        TaskDialog(nullptr, nullptr, WA_PRODUCT_WIDE L" Setup", WA_PRODUCT_WIDE L" needs a graphics card with OpenGL 4.5",
-                   L"This computer's graphics driver doesn't offer it, so the agent can't draw its window here.",
-                   TDCBF_CLOSE_BUTTON, TD_ERROR_ICON, nullptr);
+        // The real reason: it blamed OpenGL for a missing font once (2026-12-03).
+        const std::wstring text = L"It needs a graphics driver with OpenGL 4.5 and Windows' own fonts.\n\nWhat failed: " +
+                                  (why.empty() ? std::wstring{L"unknown"} : wide(why));
+        TaskDialog(nullptr, nullptr, WA_PRODUCT_WIDE L" Setup", WA_PRODUCT_WIDE L" can't draw its window on this computer",
+                   text.c_str(), TDCBF_CLOSE_BUTTON, TD_ERROR_ICON, nullptr);
         return 1;
     }
     auto system = RegistrySystem::for_user();
@@ -720,8 +736,8 @@ auto run_plain(const Host& host) -> int {
                    L"Nothing of " WA_PRODUCT_WIDE L" is left on this computer.", TDCBF_CLOSE_BUTTON, TD_INFORMATION_ICON, nullptr);
         return 0;
     }
-    const auto why = wide(r.error().message);
-    TaskDialog(nullptr, nullptr, L"Remove " WA_PRODUCT_WIDE, L"Not everything was removed", why.c_str(), TDCBF_CLOSE_BUTTON,
+    const auto left = wide(r.error().message);
+    TaskDialog(nullptr, nullptr, L"Remove " WA_PRODUCT_WIDE, L"Not everything was removed", left.c_str(), TDCBF_CLOSE_BUTTON,
                TD_ERROR_ICON, nullptr);
     return 1;
 }

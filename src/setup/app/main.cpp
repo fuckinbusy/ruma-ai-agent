@@ -131,9 +131,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     const setup::app::Host host{
         .payload = payload, .app_dir = start.app_dir, .temp = temp, .uninstall = start.uninstall, .smoke = start.smoke};
-    int code = start.no_gl ? setup::app::kNoGl : setup::app::run(host);
+    std::string why;
+    int code = start.no_gl ? setup::app::kNoGl : setup::app::run(host, why);
     if (code == setup::app::kNoGl)
-        code = start.smoke ? 2 : setup::app::run_plain(host); // a check shows no dialog
+        code = start.smoke ? 2 : setup::app::run_plain(host, why); // a check shows no dialog
 
     CoUninitialize();
     // The DLLs out of the process, then their folder; harfbuzz first, it holds freetype.

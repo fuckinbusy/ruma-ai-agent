@@ -20,15 +20,19 @@ constexpr anim::Id kTipY = 0x7469700000000003ull;
 
 } // namespace
 
-auto Fonts::system(FontLibrary& library) -> core::Result<Fonts> {
-    auto text = text::FontSet::system_ui(library, 400.0f, 10.5f);
-    auto semibold = text::FontSet::system_ui(library, 600.0f, 10.5f);
-    auto display = text::FontSet::system_ui(library, 600.0f, 36.0f);
-    auto icons = text::FontSet::system_icons(library);
-    auto mono = text::FontSet::system_mono(library);
-    for (const auto* set : {&text, &semibold, &display, &icons, &mono}) {
+auto Fonts::system(FontLibrary& library, const std::filesystem::path& dir) -> core::Result<Fonts> {
+    auto text = text::FontSet::system_ui(library, 400.0f, 10.5f, dir);
+    auto semibold = text::FontSet::system_ui(library, 600.0f, 10.5f, dir);
+    auto display = text::FontSet::system_ui(library, 600.0f, 36.0f, dir);
+    auto icons = text::FontSet::system_icons(library, dir);
+    auto mono = text::FontSet::system_mono(library, dir);
+    const std::pair<const char*, const core::Result<text::FontSet>*> sets[] = {
+        {"text", &text}, {"semibold text", &semibold}, {"headings", &display}, {"icons", &icons}, {"code", &mono}};
+    for (const auto& [what, set] : sets) {
         if (!*set) {
-            return std::unexpected{set->error()};
+            auto e = set->error();
+            e.message = std::string{"Windows' font for "} + what + " was not found: " + e.message;
+            return std::unexpected{std::move(e)};
         }
     }
     Fonts fonts{std::move(*text), std::move(*semibold), std::move(*display), std::move(*icons), std::move(*mono)};

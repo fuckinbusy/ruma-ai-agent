@@ -21,8 +21,9 @@ struct Host {
 
 // The GL window until the user is done; the process exit code. kNoGl: no OpenGL 4.5 here.
 inline constexpr int kNoGl = 100;
-auto run(const Host& host) -> int;
+// `why`: what failed, when it returns kNoGl (the driver, a font, a shader — run_plain says it).
+auto run(const Host& host, std::string& why) -> int;
 // The plain dialogs (TaskDialog): the installer explains and leaves; uninstall.exe asks, removes, says so.
-auto run_plain(const Host& host) -> int;
+auto run_plain(const Host& host, const std::string& why) -> int;
 
 } // namespace setup::app

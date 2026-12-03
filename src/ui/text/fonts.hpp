@@ -47,16 +47,18 @@ public:
     // keeps the library alive (either may be destroyed first). One thread uses a set.
     static auto create(FontLibrary& library, std::span<const Source> sources)
         -> core::Result<FontSet>;
-    // The mockups' UI font, Segoe UI Variable Text (Windows 11), then Segoe UI, Segoe UI
+    // The mockups' UI font, Segoe UI Variable Text (Windows 11; on Windows 10 Segoe UI, from
+    // weight 600 its Semibold file), then Segoe UI, Segoe UI
     // Emoji, Segoe UI Symbol and Microsoft YaHei from %WINDIR%\Fonts.
     // weight/optical_size are the variable font's axes: 400/10.5 is "Segoe UI Variable Text",
     // optical size 36 is "... Display" (the mockups' --font-d).
     static auto system_ui(FontLibrary& library, float weight = 400.0f,
-                          float optical_size = 10.5f) -> core::Result<FontSet>;
-    // Segoe Fluent Icons, the Windows 11 system icon font (glyphs by code point, U+E700...).
-    static auto system_icons(FontLibrary& library) -> core::Result<FontSet>;
+                          float optical_size = 10.5f, const std::filesystem::path& dir = {}) -> core::Result<FontSet>;
+    // Segoe Fluent Icons, the Windows 11 system icon font (glyphs by code point, U+E700...); on
+    // Windows 10 Segoe MDL2 Assets, the same code points.
+    static auto system_icons(FontLibrary& library, const std::filesystem::path& dir = {}) -> core::Result<FontSet>;
     // --mono: Cascadia Mono where Windows has it, else Consolas, with the UI fonts after them.
-    static auto system_mono(FontLibrary& library) -> core::Result<FontSet>;
+    static auto system_mono(FontLibrary& library, const std::filesystem::path& dir = {}) -> core::Result<FontSet>;
     // Segoe UI Italic (or Semibold Italic) with the UI chain's fallbacks: Markdown's emphasis.
     static auto system_italic(FontLibrary& library, bool semibold) -> core::Result<FontSet>;
     ~FontSet();

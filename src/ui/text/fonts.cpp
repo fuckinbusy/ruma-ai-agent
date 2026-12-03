@@ -166,7 +166,10 @@ auto FontSet::create(FontLibrary& library, std::span<const Source> sources)
 
 namespace {
 
-auto fonts_directory() -> core::Result<std::filesystem::path> {
+auto fonts_directory(const std::filesystem::path& given = {}) -> core::Result<std::filesystem::path> {
+    if (!given.empty()) {
+        return given;
+    }
     wchar_t windows[MAX_PATH + 1] = {};
     const UINT length = GetWindowsDirectoryW(windows, MAX_PATH);
     if (length == 0 || length > MAX_PATH) {
@@ -177,25 +180,33 @@ auto fonts_directory() -> core::Result<std::filesystem::path> {
 
 } // namespace
 
-auto FontSet::system_icons(FontLibrary& library) -> core::Result<FontSet> {
-    auto fonts = fonts_directory();
+auto FontSet::system_icons(FontLibrary& library, const std::filesystem::path& given) -> core::Result<FontSet> {
+    auto fonts = fonts_directory(given);
     if (!fonts) {
         return std::unexpected{fonts.error()};
     }
-    const Source chain[] = {{*fonts / L"SegoeIcons.ttf"}};
+    // Windows 11's, or Windows 10's with the same code points (it has no SegoeIcons.ttf).
+    const auto fluent = *fonts / L"SegoeIcons.ttf";
+    const bool there = GetFileAttributesW(fluent.c_str()) != INVALID_FILE_ATTRIBUTES;
+    const Source chain[] = {{there ? fluent : *fonts / L"segmdl2.ttf"}};
     return create(library, chain);
 }
 
-auto FontSet::system_ui(FontLibrary& library, float weight, float optical_size)
+auto FontSet::system_ui(FontLibrary& library, float weight, float optical_size, const std::filesystem::path& given)
     -> core::Result<FontSet> {
-    auto dir = fonts_directory();
+    auto dir = fonts_directory(given);
     if (!dir) {
         return std::unexpected{dir.error()};
     }
     const auto& fonts = *dir;
+    // Windows 10 has no Segoe UI Variable: there the weight is a file of its own.
+    Source first{fonts / L"SegUIVar.ttf", 0, weight, optical_size};
+    if (GetFileAttributesW(first.file.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        first = Source{fonts / (weight >= 600.0f ? L"seguisb.ttf" : L"segoeui.ttf")};
+    }
     // The fallbacks have no weight axis: bold CJK falls back to regular YaHei.
     const Source chain[] = {
-        {fonts / L"SegUIVar.ttf", 0, weight, optical_size},
+        first,
         {fonts / L"segoeui.ttf"},
         {fonts / L"seguiemj.ttf"}, // before Symbol, which has monochrome copies of many emoji
         {fonts / L"seguisym.ttf"},
@@ -220,8 +231,8 @@ auto FontSet::system_italic(FontLibrary& library, bool semibold) -> core::Result
     return create(library, chain);
 }
 
-auto FontSet::system_mono(FontLibrary& library) -> core::Result<FontSet> {
-    auto dir = fonts_directory();
+auto FontSet::system_mono(FontLibrary& library, const std::filesystem::path& given) -> core::Result<FontSet> {
+    auto dir = fonts_directory(given);
     if (!dir) {
         return std::unexpected{dir.error()};
     }
